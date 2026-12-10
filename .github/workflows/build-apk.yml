@@ -24,11 +24,13 @@ jobs:
           npm i @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/filesystem@6 @capacitor/share@6
           npx cap init "Visualizer Studio" ge.visualizer.studio --web-dir=www
           npx cap add android
-          mkdir -p assets
-          cp icon.png assets/icon-only.png
-          cp icon.png assets/icon-foreground.png
-          npm i -D @capacitor/assets
-          npx capacitor-assets generate --android --iconBackgroundColor '#ffffff' --iconBackgroundColorDark '#000000'
+          R=android/app/src/main/res
+          rm -rf $R/mipmap-anydpi-v26
+          for pair in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
+            d=$R/mipmap-${pair%%:*}; z=${pair##*:}
+            convert icon.png -resize ${z}x${z} $d/ic_launcher.png
+            convert icon.png -resize ${z}x${z} $d/ic_launcher_round.png
+          done
           npx cap sync android
       - name: Android permissions
         run: |
