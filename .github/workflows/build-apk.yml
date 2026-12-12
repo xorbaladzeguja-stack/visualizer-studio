@@ -30,6 +30,17 @@ jobs:
           npx cap init "Visualizer Studio" ge.visualizer.studio --web-dir=www
           npx cap add android
           npx cap sync android
+      - name: App icon
+        run: |
+          ICON=$(find . -maxdepth 3 -iname '*icon*.png' -not -path './node_modules/*' -not -path './android/*' -not -path './assets/*' -not -path './.git/*' | head -1)
+          if [ -n "$ICON" ]; then
+            echo "Using icon: $ICON"
+            mkdir -p assets && cp "$ICON" assets/icon-only.png
+            npm i -D @capacitor/assets
+            npx capacitor-assets generate --android --iconBackgroundColor '#0a0e14' --iconBackgroundColorDark '#0a0e14'
+          else
+            echo "No icon png found - default icon will be used"
+          fi
       - name: Android permissions
         run: |
           M=android/app/src/main/AndroidManifest.xml
