@@ -32,15 +32,28 @@ jobs:
           npx cap sync android
       - name: App icon
         run: |
-          ICON=$(find . -maxdepth 3 -iname '*icon*.png' -not -path './node_modules/*' -not -path './android/*' -not -path './assets/*' -not -path './.git/*' | head -1)
-          if [ -n "$ICON" ]; then
-            echo "Using icon: $ICON"
-            mkdir -p assets && cp "$ICON" assets/icon-only.png
-            npm i -D @capacitor/assets
-            npx capacitor-assets generate --android --iconBackgroundColor '#0a0e14' --iconBackgroundColorDark '#0a0e14'
-          else
-            echo "No icon png found - default icon will be used"
-          fi
+          ICON=$(find . -maxdepth 3 -iname '*icon*.png' -not -path './node_modules/*' -not -path './android/*' -not -path './.git/*' | head -1)
+          if [ -z "$ICON" ]; then echo "No icon png found - default icon will be used"; exit 0; fi
+          echo "Using icon: $ICON"
+          python3 -c 'import PIL' 2>/dev/null || pip install -q pillow 2>/dev/null || pip install -q --break-system-packages pillow
+          python3 - "$ICON" <<'PY'
+          import sys, os
+          from PIL import Image, ImageDraw
+          src = Image.open(sys.argv[1]).convert('RGBA')
+          res = 'android/app/src/main/res'
+          sizes = {'mdpi': (48, 108), 'hdpi': (72, 162), 'xhdpi': (96, 216), 'xxhdpi': (144, 324), 'xxxhdpi': (192, 432)}
+          for d, (s, f) in sizes.items():
+              p = f'{res}/mipmap-{d}'
+              os.makedirs(p, exist_ok=True)
+              im = src.resize((s, s), Image.LANCZOS)
+              im.save(f'{p}/ic_launcher.png')
+              m = Image.new('L', (s, s), 0)
+              ImageDraw.Draw(m).ellipse((0, 0, s - 1, s - 1), fill=255)
+              r = im.copy(); r.putalpha(m); r.save(f'{p}/ic_launcher_round.png')
+              src.resize((f, f), Image.LANCZOS).save(f'{p}/ic_launcher_foreground.png')
+          open(f'{res}/values/ic_launcher_background.xml', 'w').write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#0a0e14</color>\n</resources>\n')
+          print('icons written')
+          PY
       - name: Android permissions
         run: |
           M=android/app/src/main/AndroidManifest.xml
