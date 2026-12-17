@@ -20,7 +20,9 @@ jobs:
       - name: Create Capacitor project
         run: |
           echo "HTML files in repo:"; find . -maxdepth 3 -iname '*.html' -not -path './node_modules/*' -not -path './.git/*'
-          SRC=$(find . -maxdepth 3 -iname '*index*.html' -not -path './node_modules/*' -not -path './.git/*' | head -1)
+          SRC=""
+          [ -f ./index.html ] && SRC=./index.html
+          [ -z "$SRC" ] && SRC=$(find . -maxdepth 3 -iname '*index*.html' -not -path './node_modules/*' -not -path './.git/*' | head -1)
           [ -z "$SRC" ] && SRC=$(find . -maxdepth 3 -iname '*.html' -not -path './node_modules/*' -not -path './.git/*' | head -1)
           if [ -z "$SRC" ]; then echo "ERROR: no .html file found. Upload index.html to the repo root."; exit 1; fi
           echo "Using: $SRC"
@@ -32,7 +34,9 @@ jobs:
           npx cap sync android
       - name: App icon
         run: |
-          ICON=$(find . -maxdepth 3 -iname '*icon*.png' -not -path './node_modules/*' -not -path './android/*' -not -path './.git/*' | head -1)
+          ICON=""
+          [ -f ./icon.png ] && ICON=./icon.png
+          [ -z "$ICON" ] && ICON=$(find . -maxdepth 3 -iname '*icon*.png' -not -path './node_modules/*' -not -path './android/*' -not -path './.git/*' | head -1)
           if [ -z "$ICON" ]; then echo "No icon png found - default icon will be used"; exit 0; fi
           echo "Using icon: $ICON"
           python3 -c 'import PIL' 2>/dev/null || pip install -q pillow 2>/dev/null || pip install -q --break-system-packages pillow
@@ -51,14 +55,53 @@ jobs:
               ImageDraw.Draw(m).ellipse((0, 0, s - 1, s - 1), fill=255)
               r = im.copy(); r.putalpha(m); r.save(f'{p}/ic_launcher_round.png')
               src.resize((f, f), Image.LANCZOS).save(f'{p}/ic_launcher_foreground.png')
-          open(f'{res}/values/ic_launcher_background.xml', 'w').write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#0a0e14</color>\n</resources>\n')
+          open(f'{res}/values/ic_launcher_background.xml', 'w').write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#07060d</color>\n</resources>\n')
           print('icons written')
+          PY
+      - name: Dark theme and version number
+        continue-on-error: true
+        env:
+          RUN_NO: ${{ github.run_number }}
+        run: |
+          RES=android/app/src/main/res
+          find "$RES" -name 'splash*.png' -delete 2>/dev/null || true
+          mkdir -p "$RES/drawable"
+          cat > "$RES/drawable/splash.xml" <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android">
+              <solid android:color="#07060d"/>
+          </shape>
+          XML
+          python3 - <<'PY'
+          import re, os, pathlib
+          p = pathlib.Path('android/app/src/main/res/values/styles.xml')
+          if p.exists():
+              t = p.read_text()
+              if 'android:statusBarColor' not in t:
+                  t = re.sub(r'(<style name="AppTheme\.NoActionBar"[^>]*>)', r'\1\n        <item name="android:statusBarColor">#07060d</item>\n        <item name="android:navigationBarColor">#07060d</item>', t, count=1)
+                  p.write_text(t)
+                  print('status bar colors set')
+          g = pathlib.Path('android/app/build.gradle')
+          run = os.environ.get('RUN_NO', '1')
+          t = g.read_text()
+          t = re.sub(r'versionCode \d+', 'versionCode ' + run, t, count=1)
+          t = re.sub(r'versionName "[^"]*"', 'versionName "1.' + run + '"', t, count=1)
+          g.write_text(t)
+          print('version', run)
           PY
       - name: Android permissions
         run: |
           M=android/app/src/main/AndroidManifest.xml
           sed -i 's#<application#<application android:requestLegacyExternalStorage="true"#' $M
           sed -i 's#</manifest>#    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />\n    <uses-permission android:name="android.permission.WAKE_LOCK" />\n</manifest>#' $M
+      - name: Fixed signing key (new APK installs over the old one)
+        run: |
+          if [ -f debug.keystore ]; then
+            mkdir -p ~/.android && cp debug.keystore ~/.android/debug.keystore
+            echo "Using debug.keystore from the repo"
+          else
+            echo "No debug.keystore in repo - a random key will be used (uninstall the old app before installing)"
+          fi
       - name: Build debug APK
         run: |
           cd android
